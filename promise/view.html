@@ -277,13 +277,13 @@
             b.onclick = () => savePromise(role);
             return b;
         };
-        const signInText = "Sign in to see all your pinky promises";
+        const signInText = "Sign in to see all your pinky promises and reminders";
         document.getElementById('saveArea').replaceChildren(...{
             nothing: [],
             invite: [link(signInText, myPage + "?back=" + slug)],
             sent: [link(signInText, myPage + "?save=" + slug + "&as=sent")],
-            accepted: ["Save this link or ", link("sign in", myPage + "?save=" + slug + "&as=accepted"), " to find this promise later."],
-            saved: ["Saved to ", link("My Promises", myPage)],
+            accepted: ["Save this link or ", link("sign in", myPage + "?save=" + slug + "&as=accepted"), " to find this promise later and get reminders."],
+            saved: ["Saved to ", link("My Promises", myPage), " · ", link("Set a reminder", myPage + "?remind=" + slug)],
             "ask-sent": [button("Save to My Promises", 'sent')],
             ask: ["Keep this in My Promises?", document.createElement('br'), button("I made it", 'sent'), button("I accepted it", 'accepted')]
         }[view]);
