@@ -17,6 +17,7 @@
         button:hover { transform: scale(1.02); }
         button:disabled { background-color: #ccc; cursor: not-allowed; }
         .footer-logo { margin-top: 30px; font-weight: bold; font-size: 1.2rem; opacity: 0.5; }
+        .my-link { margin-top: 20px; font-size: 0.9rem; color: var(--accent); }
     </style>
 </head>
 <body>
@@ -29,12 +30,25 @@
     <input type="text" id="promise" maxlength="1000" placeholder="What do you promise?">
     <button type="button" id="generateBtn">Generate & Extend Pinky</button>
 </div>
+<a class="my-link" href="/promise/my.html">See all your pinky promises</a>
 <div class="footer-logo">jtdj.love</div>
 
 <script>
     const supabaseUrl = 'https://euollkzgqskcehpryzvk.supabase.co';
     const supabaseKey = 'sb_publishable_RrdECVZxZXR2jnIcxzx33Q_Guh6h2bg';
     const supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
+    // Optional sign-in for "My Promises", kept separate from everything above
+    const accountClient = window.supabase.createClient(supabaseUrl, supabaseKey, {
+        auth: { storageKey: 'pinky-account', detectSessionInUrl: false }
+    });
+
+    // Remembers a promise in this browser, so My Promises can offer it after sign-in
+    function rememberHere(slug, role) {
+        try {
+            const links = JSON.parse(localStorage.getItem('pinky-links') || '[]').filter(l => l.slug !== slug);
+            localStorage.setItem('pinky-links', JSON.stringify([{ slug, role }, ...links].slice(0, 50)));
+        } catch { /* Storage can be switched off. The link itself still works. */ }
+    }
 
     document.getElementById('generateBtn').addEventListener('click', async (e) => {
         // Stop any browser default behavior just in case
@@ -65,6 +79,18 @@
             btn.disabled = false;
             btn.innerText = "Generate & Extend Pinky";
         } else {
+            // Signed in: add it to their list. Otherwise remember it in this browser. The promise is already
+            // made, so nothing here may stop them getting their link.
+            let saved = false;
+            try {
+                const { data } = await accountClient.auth.getSession();
+                if (data.session) {
+                    const { error: saveError } = await accountClient.rpc('save_promise', { p_slug: slug, p_role: 'sent' });
+                    saved = !saveError;
+                }
+            } catch (saveError) { console.warn("Couldn't save to My Promises", saveError); }
+            if (!saved) rememberHere(slug, 'sent');
+
             // FIXED REDIRECT: Uses a clean absolute path for GitHub Pages
             const senderUrl = window.location.origin + "/promise/view.html?id=" + encodeURIComponent(slug) + "&role=s&new=true";
             window.location.href = senderUrl;
