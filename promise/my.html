@@ -27,9 +27,9 @@
 
         .header-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-bottom: 2px solid var(--bg); padding-bottom: 12px; }
         .header-row h1 { margin: 0; font-size: 1.4rem; }
-        .promise-card { border-bottom: 1px solid #eee; padding: 15px 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+        .promise-card { border-bottom: 1px solid #eee; padding: 15px 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 12px; }
         .promise-card:last-child { border: none; }
-        .details { min-width: 0; overflow-wrap: anywhere; }
+        .details { flex: 1; min-width: 0; overflow-wrap: anywhere; }
         .details strong { color: var(--accent); }
         .details div { font-size: 0.9rem; margin-top: 5px; }
         .actions { font-size: 0.8rem; }
@@ -37,6 +37,14 @@
         .status { flex: none; font-size: 0.75rem; padding: 4px 12px; border-radius: 20px; font-weight: bold; text-transform: uppercase; }
         .status.accepted { background: #e8f5e9; color: #2e7d32; }
         .status.waiting { background: #fff3e0; color: #b84d00; }
+        .reminder { flex: 0 0 100%; font-size: 0.8rem; }
+        .reminder .btn-text { padding: 8px 10px 8px 0; }
+        .reminder form { background: var(--bg); border-radius: 16px; padding: 14px 16px; margin-top: 8px; }
+        .reminder label { display: block; font-weight: bold; margin-bottom: 10px; }
+        .reminder select, .reminder input { width: 100%; padding: 11px; margin: 4px 0 0; border: 2px solid #eee; border-radius: 12px; box-sizing: border-box; background: white; color: var(--text); font: inherit; font-size: 1rem; font-weight: normal; outline: none; }
+        .reminder select:focus, .reminder input:focus { border-color: var(--accent); }
+        .reminder .btn-main { width: auto; padding: 11px 24px; margin: 0 10px 0 0; }
+        .reminder .message { margin: 0 0 8px; min-height: 0; }
         #found { background: var(--bg); border-radius: 20px; padding: 16px 20px; margin-top: 16px; }
         #found h2 { margin-top: 0; }
         #found li { font-size: 0.9rem; margin: 6px 0; overflow-wrap: anywhere; }
@@ -47,11 +55,11 @@
 
 <form class="container narrow" id="emailForm" hidden>
     <h1>🤙 My Promises</h1>
-    <p>Sign in to see all your pinky promises, on any device. We'll email you a code, so there's no password. New here? The code sets up your list too.</p>
+    <p>Sign in to see all your pinky promises and reminders, on any device. We'll email you a code, so there's no password. New here? The code sets up your list too.</p>
     <input type="email" id="email" placeholder="Your email" aria-label="Your email" autocomplete="email" maxlength="254" required>
     <button type="submit" class="btn-main" id="emailBtn">Email me a code</button>
     <p class="message" id="emailMessage" role="alert"></p>
-    <p>We only use your email to sign you in.</p>
+    <p>We only use your email to sign you in, and to send reminders if you ask for them.</p>
 </form>
 
 <form class="container narrow" id="codeForm" hidden>
@@ -166,17 +174,28 @@
     }
 
     async function loadList(note = "") {
-        const { data, error } = await accountClient.rpc('my_promises');
+        const [{ data, error }, { data: mine }] = await Promise.all([
+            accountClient.rpc('my_promises'), accountClient.rpc('my_reminders')
+        ]);
+        reminders = mine; // Stays empty if reminders can't load, so the list still works
         if (error) {
             el('listMessage').textContent = "Couldn't load your promises. Try signing out and back in.";
             return;
         }
         el('listMessage').textContent = note;
         offerFound(data);
+        const wanted = new URLSearchParams(window.location.search).get('remind');
+        if (wanted) history.replaceState(null, '', window.location.pathname);
         el('lists').replaceChildren(
             ...section("Promises I sent", data.filter(p => p.role === 'sent'), "Nothing sent yet."),
             ...section("Promises I accepted", data.filter(p => p.role === 'accepted'), "Nothing accepted yet.")
         );
+        // Came from "Set a reminder" on a promise: open that one's settings
+        const target = wanted && document.querySelector(`[data-slug="${CSS.escape(wanted)}"]`);
+        if (target) {
+            target.querySelector('button')?.click();
+            target.scrollIntoView({ block: 'center' });
+        }
     }
 
     // --- PROMISES REMEMBERED BY THIS BROWSER ---
@@ -263,7 +282,91 @@
                 make('strong', '', p.sender_name), ' → ', make('strong', '', p.recipient_name),
                 make('div', '', `"${p.promise_text}"`),
                 actions),
-            make('div', `status ${p.is_accepted ? "accepted" : "waiting"}`, p.is_accepted ? "Accepted" : "Pending"));
+            make('div', `status ${p.is_accepted ? "accepted" : "waiting"}`, p.is_accepted ? "Accepted" : "Pending"),
+            ...(reminders ? [reminderArea(p)] : []));
+    }
+
+    // --- REMINDERS (each person sets their own) ---
+    let reminders = null;
+    const EVERY = { day: "Every day", week: "Every week", month: "Every month", year: "Every year" };
+    const UNTIL = { forever: "Forever", 1: "For 1 month", 3: "For 3 months", 6: "For 6 months", 12: "For 1 year", date: "Until a date I pick" };
+
+    // Dates travel as plain "2027-01-31" text, so time zones can't shift them by a day
+    const niceDate = text => new Date(text + "T12:00").toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    function monthsFromNow(months) {
+        const now = new Date();
+        const d = new Date(now.getFullYear(), now.getMonth() + months, now.getDate(), 12);
+        if (d.getDate() !== now.getDate()) d.setDate(0); // Jan 31 + 1 month is the end of February
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function reminderArea(p) {
+        const area = make('div', 'reminder');
+        area.dataset.slug = p.slug;
+        const mine = reminders.find(r => r.slug === p.slug);
+
+        const set = make('button', 'btn-text', mine ? "Change" : "🔔 Remind me");
+        set.type = 'button';
+        set.addEventListener('click', () => area.replaceChildren(reminderForm(p, mine)));
+        if (!mine) { area.append(set); return area; }
+
+        const off = make('button', 'btn-text', "Turn off");
+        off.type = 'button';
+        off.addEventListener('click', async () => {
+            off.disabled = true;
+            const { error } = await accountClient.rpc('remove_reminder', { p_slug: p.slug });
+            loadList(error ? "We couldn't turn that off. Try again." : "Reminder turned off.");
+        });
+        area.append(`🔔 ${EVERY[mine.every]}, ${mine.ends_on ? "until " + niceDate(mine.ends_on) : "forever"}. `,
+            p.is_accepted ? `Next: ${niceDate(mine.next_on)}. ` : "Starts once it's accepted. ", set, off);
+        return area;
+    }
+
+    function picker(label, options, value) {
+        const select = make('select', '', ...Object.entries(options).map(([key, text]) => new Option(text, key, false, key === value)));
+        return { select, row: make('label', '', label, select) };
+    }
+
+    function reminderForm(p, mine) {
+        const every = picker("How often?", EVERY, mine?.every ?? 'week');
+        // Object keys that look like numbers sort first, so "Forever" is moved to the top
+        const until = picker("For how long?", UNTIL, mine?.ends_on ? 'date' : 'forever');
+        until.select.prepend(until.select.querySelector('[value=forever]'));
+
+        const date = make('input');
+        date.type = 'date';
+        date.value = mine?.ends_on ?? monthsFromNow(12);
+        const dateRow = make('label', '', "Last day", date);
+        const showDate = () => { dateRow.hidden = until.select.value !== 'date'; date.required = !dateRow.hidden; };
+        until.select.addEventListener('change', showDate);
+        showDate();
+
+        const save = make('button', 'btn-main', "Save reminder");
+        const cancel = make('button', 'btn-text', "Cancel");
+        cancel.type = 'button';
+        const message = make('p', 'message');
+        message.setAttribute('role', 'alert');
+        const form = make('form', '', every.row, until.row, dateRow,
+            make('p', '', "We'll email you around 9 AM. Only you get these. The other person can set their own."),
+            message, save, cancel);
+        cancel.addEventListener('click', () => form.parentNode.replaceWith(reminderArea(p)));
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            save.disabled = true;
+            const choice = until.select.value;
+            const { error } = await accountClient.rpc('set_reminder', {
+                p_slug: p.slug,
+                p_every: every.select.value,
+                p_until: choice === 'forever' ? null : choice === 'date' ? date.value : monthsFromNow(Number(choice)),
+                p_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
+            });
+            save.disabled = false;
+            // P0001 marks messages the database wrote for people to read
+            if (error) message.textContent = error.code === 'P0001' ? error.message : "We couldn't save that. Try again.";
+            else loadList("Reminder saved.");
+        });
+        return form;
     }
 
     (async () => {

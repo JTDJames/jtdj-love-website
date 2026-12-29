@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="no-referrer">
+    <title>Stop Reminders | jtdj.love</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
+    <style>
+        :root { --bg: #fdf6e3; --text: #586e75; --accent: #d33682; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: var(--bg); color: var(--text); display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 1rem; box-sizing: border-box; text-align: center; }
+        .container { background: white; padding: 2.5rem; border-radius: 30px; box-shadow: 0 15px 35px rgba(0,0,0,0.05); max-width: 400px; width: 100%; box-sizing: border-box; }
+        h1 { font-size: 1.6rem; margin: 0 0 0.5rem; }
+        p { font-size: 0.9rem; line-height: 1.5; }
+        a { color: var(--accent); }
+        button { background: var(--accent); color: white; border: none; padding: 16px 32px; border-radius: 50px; font: inherit; font-weight: bold; cursor: pointer; margin: 10px 0; width: 100%; box-shadow: 0 4px 15px rgba(211, 54, 130, 0.2); }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1 id="title">🔔 Stop all reminders?</h1>
+    <p id="message" role="status">We won't email you about any of your promises. The promises themselves stay, and so do the other person's reminders.</p>
+    <button type="button" id="stopBtn">Stop all my reminders</button>
+    <p><a href="/promise/my.html">Change them one by one instead</a></p>
+</div>
+
+<script>
+    const supabaseClient = window.supabase.createClient('https://euollkzgqskcehpryzvk.supabase.co', 'sb_publishable_RrdECVZxZXR2jnIcxzx33Q_Guh6h2bg');
+    const el = id => document.getElementById(id);
+
+    // Waits for a press, because some email apps open every link to check it
+    el('stopBtn').addEventListener('click', async () => {
+        el('stopBtn').disabled = true;
+        const { data: stopped, error } = await supabaseClient.rpc('stop_reminders', { p_token: new URLSearchParams(window.location.search).get('t') });
+        el('stopBtn').disabled = false;
+        if (error || !stopped) {
+            el('message').textContent = "That didn't work. Try again, or open the link from your latest reminder email.";
+            return;
+        }
+        el('title').textContent = "👋 Reminders stopped";
+        el('message').textContent = "You won't get any more reminder emails. You can set new ones in My Promises whenever you like.";
+        el('stopBtn').hidden = true;
+    });
+</script>
+</body>
+</html>
