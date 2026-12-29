@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Make a Pinky Promise | jtdj.love</title>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
     <style>
         :root { --bg: #fdf6e3; --text: #586e75; --accent: #d33682; }
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: var(--bg); color: var(--text); display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; text-align: center; }
@@ -24,16 +24,16 @@
 <div class="container">
     <h1>🤙 Pinky Swear</h1>
     <p>Create a digital bond that sparkles.</p>
-    <input type="text" id="sender" placeholder="Your name (e.g., JJ)">
-    <input type="text" id="recipient" placeholder="Recipient's name">
-    <input type="text" id="promise" placeholder="What do you promise?">
+    <input type="text" id="sender" maxlength="100" placeholder="Your name (e.g., JJ)">
+    <input type="text" id="recipient" maxlength="100" placeholder="Recipient's name">
+    <input type="text" id="promise" maxlength="1000" placeholder="What do you promise?">
     <button type="button" id="generateBtn">Generate & Extend Pinky</button>
 </div>
 <div class="footer-logo">jtdj.love</div>
 
 <script>
     const supabaseUrl = 'https://euollkzgqskcehpryzvk.supabase.co';
-    const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV1b2xsa3pncXNrY2VocHJ5enZrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIyNTY2MDYsImV4cCI6MjA4NzgzMjYwNn0.Vl-X_vrbaWlMUh_OeJe5tbHvcxkt_j4bjHMIZpRJZrc';
+    const supabaseKey = 'sb_publishable_RrdECVZxZXR2jnIcxzx33Q_Guh6h2bg';
     const supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
 
     document.getElementById('generateBtn').addEventListener('click', async (e) => {
@@ -53,20 +53,20 @@
         btn.disabled = true;
         btn.innerText = "Creating Bond...";
 
-        const randomId = Math.random().toString(36).substring(7);
-        const slug = `${sender.toLowerCase()}-and-${recipient.toLowerCase()}-${randomId}`.replace(/\s+/g, '-');
+        // The database makes the long random link code and sends it back
+        const { data: slug, error } = await supabaseClient.rpc('create_promise', {
+            p_sender_name: sender,
+            p_recipient_name: recipient,
+            p_promise_text: promiseText
+        });
 
-        const { error } = await supabaseClient
-            .from('promises')
-            .insert([{ sender_name: sender, recipient_name: recipient, promise_text: promiseText, slug: slug }]);
-
-        if (error) {
+        if (error || !slug) {
             alert("Error creating promise.");
             btn.disabled = false;
             btn.innerText = "Generate & Extend Pinky";
         } else {
             // FIXED REDIRECT: Uses a clean absolute path for GitHub Pages
-            const senderUrl = window.location.origin + "/promise/view.html?id=" + slug + "&role=s&new=true";
+            const senderUrl = window.location.origin + "/promise/view.html?id=" + encodeURIComponent(slug) + "&role=s&new=true";
             window.location.href = senderUrl;
         }
     });

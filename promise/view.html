@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pinky Swear | jtdj.love</title>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
     <style>
         :root { --bg: #fdf6e3; --text: #586e75; --accent: #d33682; }
@@ -123,7 +123,7 @@
 
 <script>
     const supabaseUrl = 'https://euollkzgqskcehpryzvk.supabase.co';
-    const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV1b2xsa3pncXNrY2VocHJ5enZrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIyNTY2MDYsImV4cCI6MjA4NzgzMjYwNn0.Vl-X_vrbaWlMUh_OeJe5tbHvcxkt_j4bjHMIZpRJZrc';
+    const supabaseKey = 'sb_publishable_RrdECVZxZXR2jnIcxzx33Q_Guh6h2bg';
     const supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
 
     let currentPromise = null;
@@ -131,7 +131,9 @@
 
     async function loadPromise() {
         const urlParams = new URLSearchParams(window.location.search);
-        const { data } = await supabaseClient.from('promises').select('*').eq('slug', urlParams.get('id')).single();
+        // Returns only the one promise that matches this link
+        const { data: matches } = await supabaseClient.rpc('get_promise', { p_slug: urlParams.get('id') });
+        const data = matches && matches[0];
 
         if (data) {
             currentPromise = data;
@@ -163,7 +165,12 @@
             container.className = "container accepted";
             document.getElementById('titleText').innerText = "It's Official! 🎉";
             // RESTORED FULL NAME LOGIC
-            promiseTextEl.innerHTML = `<strong>${currentPromise.recipient_name}</strong> and <strong>${currentPromise.sender_name}</strong> promised:<br>"${currentPromise.promise_text}"`;
+            // Built from text nodes so names and promises can never run as code
+            const recipientEl = document.createElement('strong');
+            recipientEl.textContent = currentPromise.recipient_name;
+            const senderEl = document.createElement('strong');
+            senderEl.textContent = currentPromise.sender_name;
+            promiseTextEl.replaceChildren(recipientEl, ' and ', senderEl, ' promised:', document.createElement('br'), `"${currentPromise.promise_text}"`);
             document.getElementById('actionBtn').style.display = 'none';
             document.getElementById('statusNote').style.display = 'none';
         } else if (role === 's') {
@@ -182,12 +189,12 @@
     }
 
     async function acceptPromise() {
-        await supabaseClient.from('promises').update({ is_accepted: true }).eq('slug', currentPromise.slug);
+        await supabaseClient.rpc('accept_promise', { p_slug: new URLSearchParams(window.location.search).get('id') });
         loadPromise();
     }
 
     function copyRecipientLink() {
-        const rLink = window.location.origin + "/promise/view.html?id=" + new URLSearchParams(window.location.search).get('id') + "&role=r";
+        const rLink = window.location.origin + "/promise/view.html?id=" + encodeURIComponent(new URLSearchParams(window.location.search).get('id')) + "&role=r";
         navigator.clipboard.writeText(rLink);
         alert("Copied! Send it to your friend.");
         document.getElementById('shareOverlay').style.display = 'none';

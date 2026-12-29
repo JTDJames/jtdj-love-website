@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Promise Vault | jtdj.love</title>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
     <style>
         :root { --bg: #fdf6e3; --text: #586e75; --accent: #d33682; }
         body { font-family: 'Segoe UI', sans-serif; background-color: var(--bg); color: var(--text); padding: 2rem; display: flex; flex-direction: column; align-items: center; }
@@ -36,38 +36,89 @@
         }
         .btn-export:hover { opacity: 0.8; }
         
-        #auth-error { display: none; color: #cc0000; font-weight: bold; margin-top: 50px; }
+        /* Login */
+        #loginContainer { max-width: 340px; text-align: center; }
+        #loginContainer input { width: 100%; padding: 14px; margin: 10px 0; border: 2px solid #f4f4f4; border-radius: 12px; box-sizing: border-box; font-size: 1rem; outline: none; transition: border-color 0.3s; }
+        #loginContainer input:focus { border-color: var(--accent); }
+        .btn-login { background: var(--accent); color: white; border: none; padding: 14px 32px; border-radius: 50px; font-size: 1rem; font-weight: bold; cursor: pointer; margin-top: 10px; width: 100%; }
+        .btn-login:disabled { background: #ccc; cursor: not-allowed; }
+        #loginError { color: #cc0000; font-size: 0.85rem; min-height: 1.2em; margin: 12px 0 0; }
     </style>
 </head>
 <body>
 
-<div id="auth-error">🔒 Access Denied.</div>
+<form class="container" id="loginContainer" style="display: none;">
+    <h1>🔒 Promise Vault</h1>
+    <input type="email" id="email" placeholder="Email" aria-label="Email" autocomplete="username" required>
+    <input type="password" id="password" placeholder="Password" aria-label="Password" autocomplete="current-password" required>
+    <button type="submit" class="btn-login" id="loginBtn">Open the vault</button>
+    <p id="loginError" role="alert"></p>
+</form>
 
 <div class="container" id="vaultContainer" style="display: none;">
     <div class="header-row">
         <h1>🤙 Promise Vault</h1>
-        <button class="btn-export" onclick="exportToCSV()">Export .CSV</button>
+        <div>
+            <button class="btn-export" onclick="exportToCSV()">Export .CSV</button>
+            <button class="btn-export" onclick="logOut()">Log out</button>
+        </div>
     </div>
     <div id="promiseList">Loading vault...</div>
 </div>
 
 <script>
     // --- CONFIG ---
-    const SECRET_KEY = "pinky123"; // Make sure this matches your secret!
     let allPromises = []; // Store data globally for the export function
 
     const supabaseUrl = 'https://euollkzgqskcehpryzvk.supabase.co';
-    const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV1b2xsa3pncXNrY2VocHJ5enZrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIyNTY2MDYsImV4cCI6MjA4NzgzMjYwNn0.Vl-X_vrbaWlMUh_OeJe5tbHvcxkt_j4bjHMIZpRJZrc';
+    const supabaseKey = 'sb_publishable_RrdECVZxZXR2jnIcxzx33Q_Guh6h2bg';
     const supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
 
+    // Hiding the vault here is only for looks. The database rules decide who
+    // can read the list, so this page holds no secret.
+    function showLogin() {
+        document.getElementById('vaultContainer').style.display = 'none';
+        document.getElementById('loginContainer').style.display = 'block';
+    }
+
+    function showVault() {
+        document.getElementById('loginContainer').style.display = 'none';
+        document.getElementById('vaultContainer').style.display = 'block';
+        loadHistory();
+    }
+
     async function checkAccess() {
-        const urlParams = new URLSearchParams(window.location.search);
-        if (urlParams.get('key') === SECRET_KEY) {
-            document.getElementById('vaultContainer').style.display = 'block';
-            loadHistory();
+        const { data } = await supabaseClient.auth.getSession();
+        if (data.session) showVault(); else showLogin();
+    }
+
+    document.getElementById('loginContainer').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('loginBtn');
+        const errorEl = document.getElementById('loginError');
+        const passwordEl = document.getElementById('password');
+        errorEl.textContent = "";
+        btn.disabled = true;
+
+        const { error } = await supabaseClient.auth.signInWithPassword({
+            email: document.getElementById('email').value.trim(),
+            password: passwordEl.value
+        });
+
+        btn.disabled = false;
+        passwordEl.value = "";
+        if (error) {
+            errorEl.textContent = "That didn't work. Check your email and password.";
         } else {
-            document.getElementById('auth-error').style.display = 'block';
+            showVault();
         }
+    });
+
+    async function logOut() {
+        await supabaseClient.auth.signOut({ scope: 'local' });
+        allPromises = [];
+        document.getElementById('promiseList').textContent = "Loading vault...";
+        showLogin();
     }
 
     async function loadHistory() {
@@ -79,6 +130,8 @@
         if (!error) {
             allPromises = data;
             renderList();
+        } else {
+            document.getElementById('promiseList').textContent = "Couldn't load the vault. Try logging out and back in.";
         }
     }
 
@@ -89,21 +142,40 @@
         allPromises.forEach(p => {
             const card = document.createElement('div');
             card.className = "promise-card";
-            const statusLabel = p.is_accepted ? "Accepted" : "Pending";
-            const statusClass = p.is_accepted ? "accepted" : "waiting";
 
-            card.innerHTML = `
-                <div class="details">
-                    <div><strong>${p.sender_name}</strong> → <strong>${p.recipient_name}</strong></div>
-                    <div style="font-size: 0.9rem; margin-top:5px;">"${p.promise_text}"</div>
-                </div>
-                <div class="status ${statusClass}">${statusLabel}</div>
-            `;
+            // textContent shows names and promises as plain text, never as code
+            const senderEl = document.createElement('strong');
+            senderEl.textContent = p.sender_name;
+            const recipientEl = document.createElement('strong');
+            recipientEl.textContent = p.recipient_name;
+            const namesEl = document.createElement('div');
+            namesEl.append(senderEl, ' → ', recipientEl);
+
+            const textEl = document.createElement('div');
+            textEl.style.cssText = "font-size: 0.9rem; margin-top:5px;";
+            textEl.textContent = `"${p.promise_text}"`;
+
+            const details = document.createElement('div');
+            details.className = "details";
+            details.append(namesEl, textEl);
+
+            const statusEl = document.createElement('div');
+            statusEl.className = `status ${p.is_accepted ? "accepted" : "waiting"}`;
+            statusEl.textContent = p.is_accepted ? "Accepted" : "Pending";
+
+            card.append(details, statusEl);
             listEl.appendChild(card);
         });
     }
 
     // --- CSV EXPORT LOGIC ---
+    // Quotes every value, and stops spreadsheets from running text as a formula
+    function csvCell(value) {
+        let text = String(value ?? "");
+        if (/^\s*[=+\-@]/.test(text)) text = "'" + text;
+        return `"${text.replace(/"/g, '""')}"`;
+    }
+
     function exportToCSV() {
         if (allPromises.length === 0) return alert("No data to export!");
 
@@ -115,12 +187,12 @@
             new Date(p.created_at).toLocaleDateString(),
             p.sender_name,
             p.recipient_name,
-            `"${p.promise_text.replace(/"/g, '""')}"`, // Escape quotes for CSV
+            p.promise_text,
             p.is_accepted ? "Accepted" : "Pending"
         ]);
 
         // Combine into one string
-        const csvContent = [headers, ...rows].map(e => e.join(",")).join("\n");
+        const csvContent = [headers, ...rows].map(row => row.map(csvCell).join(",")).join("\n");
 
         // Create download link
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
