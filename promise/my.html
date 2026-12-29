@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Promises | jtdj.love</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
+    <style>
+        :root { --bg: #fdf6e3; --text: #586e75; --accent: #d33682; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: var(--bg); color: var(--text); display: flex; flex-direction: column; align-items: center; margin: 0; padding: 2rem 1rem; box-sizing: border-box; min-height: 100vh; }
+        .container { background: white; padding: 2rem; border-radius: 30px; box-shadow: 0 15px 35px rgba(0,0,0,0.05); max-width: 550px; width: 100%; box-sizing: border-box; }
+        .narrow { max-width: 400px; text-align: center; margin: auto; }
+        [hidden] { display: none !important; }
+
+        h1 { font-size: 1.6rem; margin: 0 0 0.5rem; }
+        h2 { font-size: 1.05rem; margin: 1.8rem 0 0.2rem; }
+        p { font-size: 0.9rem; line-height: 1.5; }
+        a { color: var(--accent); }
+
+        input { width: 100%; padding: 14px; margin: 10px 0; border: 2px solid #f4f4f4; border-radius: 12px; box-sizing: border-box; font: inherit; outline: none; transition: border-color 0.3s; }
+        input:focus { border-color: var(--accent); }
+        #code { text-align: center; font-size: 1.4rem; letter-spacing: 0.3em; }
+        .btn-main { background: var(--accent); color: white; border: none; padding: 16px 32px; border-radius: 50px; font: inherit; font-weight: bold; cursor: pointer; margin-top: 10px; width: 100%; box-shadow: 0 4px 15px rgba(211, 54, 130, 0.2); }
+        .btn-main:disabled { background: #ccc; cursor: not-allowed; }
+        .btn-text { background: none; border: none; padding: 8px; color: var(--text); font: inherit; font-size: 0.8rem; text-decoration: underline; cursor: pointer; }
+        .message { font-size: 0.85rem; min-height: 1.2em; margin: 12px 0 0; }
+
+        .header-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-bottom: 2px solid var(--bg); padding-bottom: 12px; }
+        .header-row h1 { margin: 0; font-size: 1.4rem; }
+        .promise-card { border-bottom: 1px solid #eee; padding: 15px 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+        .promise-card:last-child { border: none; }
+        .details { min-width: 0; overflow-wrap: anywhere; }
+        .details strong { color: var(--accent); }
+        .details div { font-size: 0.9rem; margin-top: 5px; }
+        .actions { font-size: 0.8rem; }
+        .actions .btn-text { padding: 8px 10px 8px 0; }
+        .status { flex: none; font-size: 0.75rem; padding: 4px 12px; border-radius: 20px; font-weight: bold; text-transform: uppercase; }
+        .status.accepted { background: #e8f5e9; color: #2e7d32; }
+        .status.waiting { background: #fff3e0; color: #b84d00; }
+        #found { background: var(--bg); border-radius: 20px; padding: 16px 20px; margin-top: 16px; }
+        #found h2 { margin-top: 0; }
+        #found li { font-size: 0.9rem; margin: 6px 0; overflow-wrap: anywhere; }
+        .home { margin-top: 20px; font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+
+<form class="container narrow" id="emailForm" hidden>
+    <h1>🤙 My Promises</h1>
+    <p>Sign in to see all your pinky promises, on any device. We'll email you a code, so there's no password. New here? The code sets up your list too.</p>
+    <input type="email" id="email" placeholder="Your email" aria-label="Your email" autocomplete="email" maxlength="254" required>
+    <button type="submit" class="btn-main" id="emailBtn">Email me a code</button>
+    <p class="message" id="emailMessage" role="alert"></p>
+    <p>We only use your email to sign you in.</p>
+</form>
+
+<form class="container narrow" id="codeForm" hidden>
+    <h1>💌 Check your email</h1>
+    <p>Enter the code we sent to <strong id="sentTo"></strong>. If you can't find it, look in your spam folder.</p>
+    <input type="text" id="code" placeholder="Code" aria-label="Code from your email" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required>
+    <button type="submit" class="btn-main" id="codeBtn">Sign in</button>
+    <p class="message" id="codeMessage" role="alert"></p>
+    <button type="button" class="btn-text" id="backBtn">Use a different email or get a new code</button>
+</form>
+
+<div class="container" id="listContainer" hidden>
+    <div class="header-row">
+        <h1>🤙 My Promises</h1>
+        <button type="button" class="btn-text" id="signOutBtn">Sign out</button>
+    </div>
+    <p class="message" id="listMessage" role="status"></p>
+    <div id="found" hidden>
+        <h2>Found in this browser</h2>
+        <p>These were made or accepted here without signing in. Add them only if they're yours.</p>
+        <ul id="foundList"></ul>
+        <button type="button" class="btn-main" id="addFoundBtn">Add to my list</button>
+        <button type="button" class="btn-text" id="forgetFoundBtn">Not mine, forget them</button>
+    </div>
+    <div id="lists"></div>
+    <p>Missing an older promise? Open its link while you're signed in, and you can save it here.</p>
+</div>
+
+<a class="home" href="/promise/">Make a pinky promise</a>
+
+<script>
+    const supabaseUrl = 'https://euollkzgqskcehpryzvk.supabase.co';
+    const supabaseKey = 'sb_publishable_RrdECVZxZXR2jnIcxzx33Q_Guh6h2bg';
+    // Its own storageKey keeps this sign-in separate from the vault's
+    const accountClient = window.supabase.createClient(supabaseUrl, supabaseKey, {
+        auth: { storageKey: 'pinky-account', detectSessionInUrl: false }
+    });
+
+    const el = id => document.getElementById(id);
+    let pendingEmail = "";
+
+    function show(id) {
+        for (const part of ['emailForm', 'codeForm', 'listContainer']) el(part).hidden = part !== id;
+    }
+
+    // --- SIGN IN ---
+    el('emailForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = el('email').value.trim();
+        el('emailMessage').textContent = "";
+        el('emailBtn').disabled = true;
+        const { error } = await accountClient.auth.signInWithOtp({ email });
+        el('emailBtn').disabled = false;
+
+        if (error) {
+            el('emailMessage').textContent = error.status === 429
+                ? "Too many codes were requested. Wait a minute, then try again."
+                : "We couldn't send a code. Check your email address and try again.";
+            return;
+        }
+        pendingEmail = email;
+        el('sentTo').textContent = email;
+        el('code').value = "";
+        el('codeMessage').textContent = "";
+        show('codeForm');
+        el('code').focus();
+    });
+
+    el('codeForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        el('codeMessage').textContent = "";
+        el('codeBtn').disabled = true;
+        const { error } = await accountClient.auth.verifyOtp({
+            email: pendingEmail, token: el('code').value.replace(/\s/g, ''), type: 'email'
+        });
+        el('codeBtn').disabled = false;
+        if (error) el('codeMessage').textContent = "That code didn't work. It may be mistyped or expired.";
+        else signedIn();
+    });
+
+    el('backBtn').addEventListener('click', () => show('emailForm'));
+
+    el('signOutBtn').addEventListener('click', async () => {
+        await accountClient.auth.signOut({ scope: 'local' });
+        el('lists').replaceChildren();
+        el('found').hidden = true;
+        el('listMessage').textContent = "";
+        show('emailForm');
+    });
+
+    // --- AFTER SIGN IN ---
+    async function signedIn() {
+        const params = new URLSearchParams(window.location.search);
+
+        // Came from a promise they hadn't accepted yet: take them back to it
+        if (params.get('back')) {
+            window.location.href = window.location.origin + "/promise/view.html?id=" + encodeURIComponent(params.get('back')) + "&role=r";
+            return;
+        }
+
+        show('listContainer');
+        el('listMessage').textContent = "Gathering your promises...";
+        let note = "";
+
+        // Came from a promise they asked to save
+        if (params.get('save')) {
+            const { error } = await accountClient.rpc('save_promise', { p_slug: params.get('save'), p_role: params.get('as') });
+            note = error ? "We couldn't save that promise. Open its link to try again." : "Saved! It's in your list now.";
+            history.replaceState(null, '', window.location.pathname);
+        }
+        loadList(note);
+    }
+
+    async function loadList(note = "") {
+        const { data, error } = await accountClient.rpc('my_promises');
+        if (error) {
+            el('listMessage').textContent = "Couldn't load your promises. Try signing out and back in.";
+            return;
+        }
+        el('listMessage').textContent = note;
+        offerFound(data);
+        el('lists').replaceChildren(
+            ...section("Promises I sent", data.filter(p => p.role === 'sent'), "Nothing sent yet."),
+            ...section("Promises I accepted", data.filter(p => p.role === 'accepted'), "Nothing accepted yet.")
+        );
+    }
+
+    // --- PROMISES REMEMBERED BY THIS BROWSER ---
+    function readLinks() {
+        try { return JSON.parse(localStorage.getItem('pinky-links') || '[]'); } catch { return []; }
+    }
+    function writeLinks(links) {
+        try { localStorage.setItem('pinky-links', JSON.stringify(links)); } catch { /* Storage is off */ }
+    }
+
+    // Offers remembered promises instead of adding them, in case the browser is shared
+    async function offerFound(mine) {
+        const links = readLinks().filter(l => !mine.some(p => p.slug === l.slug));
+        writeLinks(links);
+        const found = (await Promise.all(links.map(async l => {
+            const { data } = await accountClient.rpc('get_promise', { p_slug: l.slug });
+            return data?.[0] && { ...data[0], role: l.role };
+        }))).filter(Boolean);
+        el('foundList').replaceChildren(...found.map(p =>
+            make('li', '', p.role === 'sent' ? 'Sent: ' : 'Accepted: ', p.sender_name, ' → ', p.recipient_name, `, "${p.promise_text}"`)));
+        el('found').hidden = !found.length;
+    }
+
+    el('addFoundBtn').addEventListener('click', async () => {
+        el('addFoundBtn').disabled = true;
+        const failed = [];
+        for (const l of readLinks()) {
+            const { error } = await accountClient.rpc('save_promise', { p_slug: l.slug, p_role: l.role });
+            if (error) failed.push(l);
+        }
+        writeLinks(failed);
+        el('addFoundBtn').disabled = false;
+        loadList(failed.length ? "Some promises couldn't be added. Try again." : "Added to your list.");
+    });
+
+    el('forgetFoundBtn').addEventListener('click', () => {
+        writeLinks([]);
+        el('found').hidden = true;
+    });
+
+    // textContent and append show names and promises as plain text, never as code
+    function make(tag, className, ...children) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        node.append(...children);
+        return node;
+    }
+
+    function section(title, promises, emptyText) {
+        const heading = make('h2', '', title);
+        if (!promises.length) return [heading, make('p', '', emptyText)];
+        return [heading, ...promises.map(card)];
+    }
+
+    function card(p) {
+        const open = make('a', '', 'Open');
+        open.href = "/promise/view.html?id=" + encodeURIComponent(p.slug) + "&role=" + (p.role === 'sent' ? 's' : 'r');
+
+        const remove = make('button', 'btn-text', 'Remove from my list');
+        remove.type = 'button';
+        remove.addEventListener('click', async () => {
+            remove.disabled = true;
+            const { error } = await accountClient.rpc('unsave_promise', { p_slug: p.slug });
+            loadList(error ? "We couldn't remove that. Try again." : "Removed from your list. Its link still works.");
+        });
+
+        const actions = make('div', 'actions', new Date(p.created_at).toLocaleDateString(), ' · ', open, ' ');
+        if (p.role === 'sent') {
+            // The link to send, in case the other person has lost theirs
+            const copy = make('button', 'btn-text', 'Copy link');
+            copy.type = 'button';
+            copy.addEventListener('click', async () => {
+                try {
+                    await navigator.clipboard.writeText(window.location.origin + "/promise/view.html?id=" + encodeURIComponent(p.slug) + "&role=r");
+                    copy.textContent = "Copied!";
+                } catch { copy.textContent = "Couldn't copy"; }
+            });
+            actions.append(copy);
+        }
+        actions.append(remove);
+
+        return make('div', 'promise-card',
+            make('div', 'details',
+                make('strong', '', p.sender_name), ' → ', make('strong', '', p.recipient_name),
+                make('div', '', `"${p.promise_text}"`),
+                actions),
+            make('div', `status ${p.is_accepted ? "accepted" : "waiting"}`, p.is_accepted ? "Accepted" : "Pending"));
+    }
+
+    (async () => {
+        const { data } = await accountClient.auth.getSession();
+        if (data.session) signedIn(); else show('emailForm');
+    })();
+</script>
+</body>
+</html>

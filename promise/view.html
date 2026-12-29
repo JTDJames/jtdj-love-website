@@ -52,6 +52,9 @@
 
         #shareOverlay { display: none; position: fixed; bottom: 30px; background: #333; color: white; padding: 12px 20px; border-radius: 50px; align-items: center; box-shadow: 0 10px 30px rgba(0,0,0,0.2); z-index: 100; font-size: 0.85rem; }
         #statusNote { font-size: 0.75rem; color: #aaa; margin-top: 15px; }
+        #saveArea { font-size: 0.85rem; margin-top: 18px; }
+        #saveArea a { color: var(--accent); }
+        #saveArea button { padding: 9px 18px; margin: 10px 4px 0; font-size: 0.85rem; }
     </style>
 </head>
 <body>
@@ -113,6 +116,7 @@
         
         <button id="actionBtn" onclick="acceptPromise()">Pinky Promise</button>
         <div id="statusNote">Connecting...</div>
+        <div id="saveArea" role="status"></div>
     </div>
 </div>
 
@@ -125,6 +129,10 @@
     const supabaseUrl = 'https://euollkzgqskcehpryzvk.supabase.co';
     const supabaseKey = 'sb_publishable_RrdECVZxZXR2jnIcxzx33Q_Guh6h2bg';
     const supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
+    // Optional sign-in for "My Promises", kept separate from everything above
+    const accountClient = window.supabase.createClient(supabaseUrl, supabaseKey, {
+        auth: { storageKey: 'pinky-account', detectSessionInUrl: false }
+    });
 
     let currentPromise = null;
     let alreadyConfettied = false;
@@ -145,6 +153,7 @@
             }
 
             updateUI(urlParams.get('role'));
+            updateSaveArea();
             
             if (currentPromise.is_accepted) {
                 if(!alreadyConfettied) {
@@ -190,7 +199,94 @@
 
     async function acceptPromise() {
         await supabaseClient.rpc('accept_promise', { p_slug: new URLSearchParams(window.location.search).get('id') });
-        loadPromise();
+        acceptedHere = true;
+        await loadPromise();
+        if (!currentPromise.is_accepted) return;
+        if (await isSignedIn()) savePromise('accepted');
+        else rememberHere(new URLSearchParams(window.location.search).get('id'), 'accepted');
+    }
+
+    // Remembers a promise in this browser, so My Promises can offer it after sign-in
+    function rememberHere(slug, role) {
+        try {
+            const links = JSON.parse(localStorage.getItem('pinky-links') || '[]').filter(l => l.slug !== slug);
+            localStorage.setItem('pinky-links', JSON.stringify([{ slug, role }, ...links].slice(0, 50)));
+        } catch { /* Storage can be switched off. The link itself still works. */ }
+    }
+
+    // --- MY PROMISES (optional sign-in) ---
+    let acceptedHere = false; // True once this visitor presses the accept button
+    let savedRole = null;     // 'sent' or 'accepted' once it's in their list
+    let signedInCheck = null;
+    let saveAreaShown = "";   // Stops the 3-second refresh redrawing the same thing
+
+    // Checks once whether they're signed in, and whether this promise is in their list
+    function isSignedIn() {
+        signedInCheck ??= (async () => {
+            try {
+                const { data } = await accountClient.auth.getSession();
+                if (!data.session) return false;
+                const { data: mine } = await accountClient.rpc('my_promises');
+                const slug = new URLSearchParams(window.location.search).get('id');
+                savedRole ??= mine?.find(p => p.slug === slug)?.role ?? null;
+                return true;
+            } catch { return false; }
+        })();
+        return signedInCheck;
+    }
+
+    async function savePromise(role) {
+        const slug = new URLSearchParams(window.location.search).get('id');
+        if (!await isSignedIn()) {
+            window.location.href = window.location.origin + "/promise/my.html?save=" + encodeURIComponent(slug) + "&as=" + role;
+            return;
+        }
+        const { error } = await accountClient.rpc('save_promise', { p_slug: slug, p_role: role });
+        if (error) return alert("Couldn't save it to My Promises. Please try again.");
+        savedRole = role;
+        updateSaveArea();
+    }
+
+    async function updateSaveArea() {
+        const signedIn = await isSignedIn();
+        const params = new URLSearchParams(window.location.search);
+        const isSender = params.get('role') === 's';
+        const myPage = window.location.origin + "/promise/my.html";
+        const slug = encodeURIComponent(params.get('id'));
+
+        // A link can't prove who's holding it, so ask unless it's clear
+        let view = "ask";
+        if (savedRole) view = "saved";
+        else if (!currentPromise.is_accepted && !isSender) view = signedIn ? "nothing" : "invite";
+        else if (!signedIn && isSender) view = "sent";
+        else if (!signedIn && acceptedHere) view = "accepted";
+        else if (!currentPromise.is_accepted) view = "ask-sent";
+        if (view === saveAreaShown) return;
+        saveAreaShown = view;
+
+        const link = (text, href) => {
+            const a = document.createElement('a');
+            a.textContent = text;
+            a.href = href;
+            return a;
+        };
+        const button = (text, role) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = text;
+            b.onclick = () => savePromise(role);
+            return b;
+        };
+        const signInText = "Sign in to see all your pinky promises";
+        document.getElementById('saveArea').replaceChildren(...{
+            nothing: [],
+            invite: [link(signInText, myPage + "?back=" + slug)],
+            sent: [link(signInText, myPage + "?save=" + slug + "&as=sent")],
+            accepted: ["Save this link or ", link("sign in", myPage + "?save=" + slug + "&as=accepted"), " to find this promise later."],
+            saved: ["Saved to ", link("My Promises", myPage)],
+            "ask-sent": [button("Save to My Promises", 'sent')],
+            ask: ["Keep this in My Promises?", document.createElement('br'), button("I made it", 'sent'), button("I accepted it", 'accepted')]
+        }[view]);
     }
 
     function copyRecipientLink() {
